@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TruthCheck AI: Don't just trust AI. Verify it.</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>✅</text></svg>">
+<style>
+:root{--bg:#0a1226;--panel:#0f1b36;--panel2:#13233f;--line:#25385c;--text:#f2f6ff;--muted:#a3b3cf;--mint:#5eead4;--blue:#7cb0ff;--green:#34d399;--red:#ff6b7a;--amber:#fbbf24;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at 10% 0,#173660 0,transparent 42%),radial-gradient(ellipse at 100% 20%,#123f45 0,transparent 35%),var(--bg);color:var(--text);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;min-height:100vh}
+.wrap{max-width:900px;margin:auto;padding:28px 20px 56px}
+header{display:flex;align-items:center;gap:11px;margin-bottom:44px;font-weight:800;font-size:20px}
+.mark{width:36px;height:36px;border-radius:11px;background:linear-gradient(135deg,var(--mint),var(--blue));display:grid;place-items:center;color:#06182a}
+header em{font-style:normal;color:var(--mint)}
+h1{font-size:clamp(34px,6.5vw,58px);line-height:1.08;letter-spacing:-.03em;margin:0 0 12px}
+.lead{color:var(--muted);max-width:620px;margin:0 0 28px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:22px}
+label{font-weight:700;display:block;margin-bottom:8px}
+textarea{width:100%;min-height:140px;resize:vertical;background:#0a1429;color:var(--text);border:1px solid #33496e;border-radius:12px;padding:14px;font:inherit}
+textarea:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid var(--mint);outline-offset:2px}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+button{font:inherit;font-weight:700;border-radius:11px;padding:12px 20px;cursor:pointer;border:1px solid #3a5079;background:#182a4a;color:var(--text)}
+button.go{flex:1;min-width:200px;border:0;background:linear-gradient(100deg,var(--mint),var(--blue));color:#06182a}
+button:disabled{opacity:.6;cursor:progress}
+.ex{margin-top:14px;color:var(--muted);font-size:14px}
+.ex button{font-size:13px;padding:5px 11px;margin:4px 6px 0 0;font-weight:500;background:transparent}
+#load{display:none;margin-top:22px}
+.bar{height:5px;border-radius:9px;background:#1b2e50;overflow:hidden}
+.bar i{display:block;height:100%;width:35%;background:linear-gradient(90deg,var(--mint),var(--blue));animation:sl 1.2s ease-in-out infinite}
+@keyframes sl{0%{margin-left:-35%}100%{margin-left:100%}}
+#stage{color:var(--muted);font-size:14px;margin-top:10px}
+#res{display:none;margin-top:22px}
+.warn{padding:14px 16px;border-radius:12px;border:1px solid #8a5a1c;background:#2e2210;color:#ffe2a8;font-size:14px;margin-bottom:16px}
+.err{padding:14px 16px;border-radius:12px;border:1px solid #8a3442;background:#32141c;color:#ffc2c8;margin-top:22px;display:none}
+.verdict{border-radius:16px;padding:22px;border:2px solid var(--c);background:color-mix(in srgb,var(--c) 14%,var(--panel2));display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+.verdict b{font-size:clamp(40px,9vw,64px);line-height:1;letter-spacing:-.02em;color:var(--c)}
+.verdict small{color:var(--muted);display:block;font-size:14px}
+.TRUE{--c:var(--green)}.FALSE{--c:var(--red)}.UNCERTAIN{--c:var(--amber)}
+.conf{margin-left:auto;text-align:right;font-weight:700}
+.sec{margin-top:22px}.sec h3{margin:0 0 6px;font-size:13px;letter-spacing:.08em;color:var(--mint);text-transform:uppercase}
+.sec p{margin:0}.claim{padding:12px 14px;border-left:3px solid var(--blue);background:#0c1730;border-radius:0 10px 10px 0}
+.subs{margin:10px 0 0;padding:0;list-style:none;display:grid;gap:6px}
+.subs li{display:flex;gap:10px;align-items:baseline;font-size:14px}
+.tag{font-size:11px;font-weight:800;padding:2px 8px;border-radius:99px;border:1px solid var(--c);color:var(--c);white-space:nowrap}
+.SUPPORTS{--c:var(--green)}.CONTRADICTS{--c:var(--red)}.CONTEXT{--c:var(--blue)}
+.src{padding:14px;border:1px solid var(--line);border-radius:12px;background:#0b162c;margin-top:10px}
+.src a{color:#b5d3ff;font-weight:700;overflow-wrap:anywhere}
+.meta{display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:12px;color:var(--muted);margin-bottom:6px}
+.src blockquote{margin:8px 0 0;color:#cdd9ee;font-size:14px;padding-left:12px;border-left:2px solid var(--line)}
+.fine{margin-top:20px;color:#7f92b3;font-size:12px}
+@media(max-width:560px){.conf{margin-left:0;text-align:left}}
+@media(prefers-reduced-motion:reduce){.bar i{animation:none;width:100%}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header><div class="mark" aria-hidden="true">✓</div><span>TruthCheck <em>AI</em></span></header>
+<h1>Don't just trust AI.<br>Verify it.</h1>
+<p class="lead">Paste a statement from ChatGPT, Gemini, Claude or any source. TruthCheck searches the web, reads the evidence, and tells you whether it holds up, with links you can open yourself.</p>
+
+<main class="card">
+<label for="claim">Statement to verify</label>
+<textarea id="claim" dir="auto" maxlength="1500" placeholder="Example: Humans only use 10% of their brains."></textarea>
+<div class="row"><button class="go" id="go">Verify Information</button><button id="clear" type="button">Clear</button></div>
+<div class="ex">Try: <span id="exs"></span></div>
+
+<div id="load" role="status" aria-live="polite"><div class="bar"><i></i></div><div id="stage">Starting…</div></div>
+<div class="err" id="err" role="alert"></div>
+
+<section id="res" aria-live="polite">
+ <div class="warn" id="med" hidden><b>Medical safety warning.</b> Do not start, stop or change any medicine or dose based on this tool. Talk to a doctor or pharmacist and check official sources such as WHO, the FDA/EMA or your national health authority. If someone may have taken a harmful dose or has a severe reaction, seek urgent medical help now.</div>
+ <div class="verdict" id="vbox"><div><small>VERDICT</small><b id="v"></b></div><div class="conf"><small>CONFIDENCE</small><span id="conf"></span></div></div>
+ <div class="sec"><h3>Claim</h3><p class="claim" id="cl" dir="auto"></p><ul class="subs" id="subs"></ul></div>
+ <div class="sec"><h3>Explanation</h3><p id="ex" dir="auto"></p></div>
+ <div class="sec"><h3>Why this verdict?</h3><p id="why" dir="auto"></p></div>
+ <div class="sec"><h3>Evidence</h3><div id="srcs"></div></div>
+ <p class="fine">An automated, evidence-based assessment, not a guarantee. Open the sources and confirm they support the claim. Searched: <span id="qs"></span></p>
+</section>
+</main>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+const tests=['The Sun revolves around the Earth.','Water freezes at approximately 0 degrees Celsius under standard atmospheric pressure.','Humans only use 10% of their brains.','This newly discovered treatment is guaranteed to cure every cancer.'];
+tests.forEach(t=>{const b=document.createElement('button');b.type='button';b.textContent=t.length>34?t.slice(0,32)+'…':t;b.onclick=()=>{$('claim').value=t;$('claim').focus()};$('exs').append(b)});
+const MED=/\b(medicine|medication|drug|dose|dosage|tablet|pill|antibiotic|prescription|diagnos\w*|treatment|cure|cancer|vaccine|symptom\w*|therapy)\b|دواء|أدوية|جرعة|علاج|حبوب|مضاد حيوي|تشخيص|سرطان|لقاح|أعراض/i;
+const stages=['Extracting the main claim…','Searching reliable sources…','Reading the evidence…','Evaluating the claim against the evidence…'];
+let timer;
+function busy(on){$('go').disabled=on;$('go').textContent=on?'Verifying…':'Verify Information';$('load').style.display=on?'block':'none';clearInterval(timer);
+ if(on){let i=0;$('stage').textContent=stages[0];timer=setInterval(()=>{i=Math.min(i+1,stages.length-1);$('stage').textContent=stages[i]},3500)}}
+function fail(m){$('err').textContent=m;$('err').style.display='block'}
+const safe=u=>/^https?:\/\//i.test(u);
+$('clear').onclick=()=>{$('claim').value='';$('res').style.display='none';$('err').style.display='none';$('claim').focus()};
+$('go').onclick=async()=>{
+ const text=$('claim').value.trim();$('err').style.display='none';$('res').style.display='none';
+ if(text.length<8){fail('Paste a statement with at least a few words.');return}
+ busy(true);
+ try{
+  const r=await fetch('/api/verify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text})});
+  let d;try{d=await r.json()}catch{throw new Error('The server returned an unreadable response. Make sure the site is deployed with its /api function.')}
+  if(!r.ok)throw new Error(d.error||'Request failed ('+r.status+')');
+  if(!['TRUE','FALSE','UNCERTAIN'].includes(d.verdict)||!Array.isArray(d.sources))throw new Error('Invalid response from the server.');
+  render(d);
+ }catch(e){fail(e.message==='Failed to fetch'?'Cannot reach the verification server. Run the site on Vercel (or `vercel dev`), not by opening the file directly.':e.message)}
+ finally{busy(false)}
+};
+function render(d){
+ $('vbox').className='verdict '+d.verdict;$('v').textContent=d.verdict;
+ $('conf').textContent={HIGH:'High',MEDIUM:'Medium',LOW:'Low'}[d.confidence]||'Low';
+ $('cl').textContent=d.claim;$('ex').textContent=d.explanation;$('why').textContent=d.why;
+ $('med').hidden=!(d.medical||MED.test(d.claim));
+ const subs=$('subs');subs.innerHTML='';
+ if((d.sub_claims||[]).length>1)d.sub_claims.forEach(s=>{if(!['TRUE','FALSE','UNCERTAIN'].includes(s.verdict))return;const li=document.createElement('li');li.className=s.verdict;const t=document.createElement('span');t.className='tag';t.textContent=s.verdict;const p=document.createElement('span');p.dir='auto';p.textContent=s.claim;li.append(t,p);subs.append(li)});
+ const box=$('srcs');box.innerHTML='';
+ if(!d.sources.length){box.textContent='No reliable sources were found. This does not mean the claim is false.'}
+ d.sources.filter(s=>safe(s.url)).forEach(s=>{
+  const e=document.createElement('article');e.className='src';
+  const m=document.createElement('div');m.className='meta';
+  const rel=document.createElement('span');rel.className='tag '+s.relationship;rel.textContent={SUPPORTS:'SUPPORTS',CONTRADICTS:'CONTRADICTS'}[s.relationship]||'CONTEXT';
+  const pub=document.createElement('span');pub.textContent=s.publisher+' · '+s.type+(s.date?' · '+s.date:'');
+  m.append(rel,pub);
+  const a=document.createElement('a');a.href=s.url;a.target='_blank';a.rel='noopener noreferrer';a.textContent=s.title||s.url;
+  const q=document.createElement('blockquote');q.dir='auto';q.textContent=s.excerpt;
+  e.append(m,a,q);box.append(e)});
+ $('qs').textContent=(d.searched_queries||[]).join(' | ');
+ $('res').style.display='block';$('res').scrollIntoView({behavior:'smooth',block:'start'});
+}
+</script>
+</body>
+</html>
