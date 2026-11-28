@@ -7,7 +7,7 @@ const MODELS = [...new Set([MODEL, 'gemini-3.5-flash', 'gemini-3.5-flash-lite'])
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 async function gemini(prompt, schema) {
-  let last = 0;
+  const errs = [];
   for (const m of MODELS) {
     for (let attempt = 0; attempt < 2; attempt++) {
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, {
@@ -23,12 +23,14 @@ async function gemini(prompt, schema) {
         const t = d?.candidates?.[0]?.content?.parts?.map(p => p.text).join('') || '';
         return JSON.parse(t.replace(/```json|```/g, '').trim());
       }
-      last = r.status;
+      let msg = '';
+      try { msg = ((await r.json()).error?.message || '').slice(0, 140); } catch {}
+      errs.push(`${m}: ${r.status} ${msg}`);
       if (![429, 500, 503].includes(r.status)) break; // 404/400/403: try next model
       await sleep(1200); // overloaded: retry once, then next model
     }
   }
-  throw new Error('Gemini API error ' + last + ' (all models busy or unavailable, try again in a minute)');
+  throw new Error('Gemini failed. ' + errs.join(' | '));
 }
 
 async function tavily(query) {
@@ -54,6 +56,14 @@ const norm = s => (s || '').replace(/\s+/g, ' ').trim().toLowerCase();
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
+  if (req.method === 'GET') { // diagnostic: open /api/verify in the browser to list usable models
+    try {
+      const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': process.env.GEMINI_API_KEY || '' } });
+      const d = await r.json();
+      return res.json({ status: r.status, configured_model: MODEL, keys_set: { gemini: !!process.env.GEMINI_API_KEY, tavily: !!process.env.TAVILY_API_KEY },
+        usable: (d.models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent') && /flash/.test(m.name)).map(m => m.name.replace('models/', '')), error: d.error?.message });
+    } catch (e) { return res.json({ error: e.message }); }
+  }
   if (req.method !== 'POST') return res.status(405).json({ error: 'Use POST.' });
   if (!process.env.GEMINI_API_KEY || !process.env.TAVILY_API_KEY)
     return res.status(503).json({ code: 'NO_KEYS', error: 'Server is not configured. Set GEMINI_API_KEY and TAVILY_API_KEY as environment variables. No verification was performed.' });
