@@ -1,17 +1,18 @@
 // Vercel serverless function. Keys live in env vars only: TAVILY_API_KEY, GEMINI_API_KEY (optional GEMINI_MODEL)
-const MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+const MODEL = process.env.GEMINI_MODEL || 'gemini-3.1-flash-lite';
 const MED = /\b(medicine|medication|drug|dose|dosage|tablet|pill|antibiotic|prescription|diagnos\w*|treatment|cure|cancer|vaccine|symptom\w*|therapy)\b|دواء|أدوية|جرعة|علاج|حبوب|مضاد حيوي|تشخيص|سرطان|لقاح|أعراض/i;
 const S = (type, extra = {}) => ({ type, ...extra });
 
-const MODELS = [...new Set([MODEL, 'gemini-3.5-flash', 'gemini-3.5-flash-lite'])];
-const sleep = ms => new Promise(r => setTimeout(r, ms));
+const MODELS = [...new Set([MODEL, 'gemini-3.1-flash-lite', 'gemini-3.5-flash-lite', 'gemini-3.5-flash'])];
 
 async function gemini(prompt, schema) {
-  const errs = [];
+  const errs = [], t0 = Date.now();
   for (const m of MODELS) {
-    for (let attempt = 0; attempt < 2; attempt++) {
+    if (Date.now() - t0 > 40000) break; // overall time budget per call
+    try {
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, {
         method: 'POST',
+        signal: AbortSignal.timeout(20000), // fail fast, then try the next model
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY },
         body: JSON.stringify({
           contents: [{ parts: [{ text: prompt }] }],
@@ -26,8 +27,8 @@ async function gemini(prompt, schema) {
       let msg = '';
       try { msg = ((await r.json()).error?.message || '').slice(0, 140); } catch {}
       errs.push(`${m}: ${r.status} ${msg}`);
-      if (![429, 500, 503].includes(r.status)) break; // 404/400/403: try next model
-      await sleep(1200); // overloaded: retry once, then next model
+    } catch (e) {
+      errs.push(`${m}: ${e.name === 'TimeoutError' ? 'timed out (20s)' : e.message}`);
     }
   }
   throw new Error('Gemini failed. ' + errs.join(' | '));
@@ -37,7 +38,8 @@ async function tavily(query) {
   const r = await fetch('https://api.tavily.com/search', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + process.env.TAVILY_API_KEY },
-    body: JSON.stringify({ query, search_depth: 'advanced', max_results: 6, chunks_per_source: 3, include_answer: false }),
+    signal: AbortSignal.timeout(20000),
+    body: JSON.stringify({ query, search_depth: 'basic', max_results: 6, include_answer: false }),
   });
   if (!r.ok) throw new Error('Tavily API error ' + r.status);
   return (await r.json()).results || [];
@@ -72,20 +74,16 @@ export default async function handler(req, res) {
   if (text.length < 8) return res.status(400).json({ error: 'Please paste a longer statement (at least a few words).' });
 
   try {
-    // 1) Extract claims + search queries
-    const plan = await gemini(
-      `Extract the factual claims from the text below. Do not judge whether they are true.\nText: """${text}"""\n` +
-      `Return: main_claim (one self-contained, searchable sentence, same language as the text), sub_claims (separate checkable factual statements, max 4), ` +
-      `queries (2-3 web search queries in English, specific to the claim; include one with "fact check" or "debunked/myth" wording), is_medical (boolean).`,
-      S('OBJECT', { properties: { main_claim: S('STRING'), sub_claims: S('ARRAY', { items: S('STRING') }), queries: S('ARRAY', { items: S('STRING') }), is_medical: S('BOOLEAN') }, required: ['main_claim', 'sub_claims', 'queries', 'is_medical'] })
-    );
-    const medical = !!plan.is_medical || MED.test(text);
+    // 1) No LLM planning step (saves one Gemini round-trip): search the statement itself
+    const medical = MED.test(text);
+    const q = text.replace(/\s+/g, ' ').slice(0, 300);
+    const plan = { main_claim: q, sub_claims: [], queries: [q, q + ' fact check'] };
 
-    // 2) Retrieve real sources
-    const batches = await Promise.all((plan.queries || []).slice(0, 3).map(q => tavily(q).catch(() => [])));
+    // 2) Retrieve real sources (parallel)
+    const batches = await Promise.all(plan.queries.map(x => tavily(x).catch(() => [])));
     const seen = new Set();
     let found = batches.flat().filter(x => x.url && x.content && !seen.has(x.url) && seen.add(x.url));
-    found = found.map(x => ({ ...x, host: host(x.url), tier: tier(host(x.url)) })).sort((a, b) => a.tier[1] - b.tier[1] || (b.score || 0) - (a.score || 0)).slice(0, 8);
+    found = found.map(x => ({ ...x, content: x.content.slice(0, 700), host: host(x.url), tier: tier(host(x.url)) })).sort((a, b) => a.tier[1] - b.tier[1] || (b.score || 0) - (a.score || 0)).slice(0, 6);
 
     const base = { claim: text, main_claim: plan.main_claim, medical, searched_queries: plan.queries };
     if (!found.length)
@@ -95,11 +93,11 @@ export default async function handler(req, res) {
     const ev = found.map((x, i) => `[${i}] ${x.host} (${x.tier[0]}) | ${x.title}${x.published_date ? ' | ' + x.published_date : ''}\n${x.content}`).join('\n\n');
     const out = await gemini(
       `You are a careful fact-checker. Judge the CLAIM using ONLY the numbered EVIDENCE below, not your own memory. Reply in the same language as the claim.\n` +
-      `CLAIM: ${plan.main_claim}\nSUB-CLAIMS: ${JSON.stringify(plan.sub_claims)}\n\nEVIDENCE:\n${ev}\n\n` +
+      `CLAIM: ${plan.main_claim}\nIf the claim has several separate factual statements, list each in sub_claims with its own verdict (otherwise leave sub_claims empty).\n\nEVIDENCE:\n${ev}\n\n` +
       `Rules: TRUE only if reliable evidence supports the claim; FALSE only if reliable evidence contradicts it; UNCERTAIN if evidence is insufficient, conflicting, outdated, off-topic, or the claim is absolute/exaggerated without strong support. ` +
       `Never use FALSE merely because evidence is missing; never use TRUE because a single weak page mentions it. Prefer official, academic, fact-checker and reputable sources; Wikipedia alone is not enough. ` +
       `For each USED source give its index, relationship (SUPPORTS, CONTRADICTS or CONTEXT) and an excerpt copied VERBATIM (max 250 chars) from that source's text. ` +
-      `explanation: 1-2 plain sentences. why: how the evidence supports/contradicts. confidence: HIGH only if multiple reliable sources agree. sub_claims: verdict for each.`,
+      `Be concise. explanation: 1-2 short sentences. why: 2-3 short sentences on how the evidence supports/contradicts. confidence: HIGH only if multiple reliable sources agree. sub_claims: verdict for each.`,
       S('OBJECT', { properties: {
         verdict: S('STRING', { enum: ['TRUE', 'FALSE', 'UNCERTAIN'] }), confidence: S('STRING', { enum: ['HIGH', 'MEDIUM', 'LOW'] }),
         explanation: S('STRING'), why: S('STRING'),
